@@ -1,0 +1,39 @@
+name: TaskForge CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test --configuration Release --logger 'console;verbosity=normal'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: dashboard
+      - run: docker compose up -d --build --wait --wait-timeout 120 --scale worker=2
+        env:
+          LEASE_SECONDS: '5'
+      - name: Smoke-test the dashboard and API
+        run: |
+          curl --fail http://127.0.0.1:3000/
+          curl --fail -H 'Authorization: Bearer taskforge-local-reader' http://127.0.0.1:3000/api/metrics
+          curl --fail -H 'Authorization: Bearer taskforge-local-reader' http://127.0.0.1:8080/openapi/v1.json
+      - run: python3 scripts/failure_demo.py
+      - if: failure()
+        run: docker compose logs --tail=100
+      - if: always()
+        run: docker compose down --volumes

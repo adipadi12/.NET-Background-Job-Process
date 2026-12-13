@@ -1,0 +1,84 @@
+name: taskforge
+
+x-backend: &backend
+  image: taskforge-backend:local
+  environment: &backend-env
+    ConnectionStrings__Postgres: "Host=postgres;Database=taskforge;Username=taskforge;Password=${POSTGRES_PASSWORD:-taskforge-local-db}"
+    ConnectionStrings__Redis: redis:6379
+    Forge__LeaseSeconds: ${LEASE_SECONDS:-15}
+    Forge__RepublishSeconds: ${REPUBLISH_SECONDS:-60}
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-grpc}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: taskforge
+      POSTGRES_USER: taskforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskforge-local-db}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U taskforge -d taskforge]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    build: .
+    environment:
+      <<: *backend-env
+      Forge__Role: api
+      Auth__ReaderToken: ${READER_TOKEN:-taskforge-local-reader}
+      Auth__OperatorToken: ${OPERATOR_TOKEN:-taskforge-local-operator}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    healthcheck:
+      test: [CMD, bash, -ec, 'exec 3<>/dev/tcp/127.0.0.1/8080; printf "GET /health HTTP/1.0\r\n\r\n" >&3; head -1 <&3 | grep -q " 200 "']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  worker:
+    <<: *backend
+    pull_policy: never
+    environment:
+      <<: *backend-env
+      Forge__Role: worker
+      Forge__Concurrency: ${WORKER_CONCURRENCY:-2}
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    stop_grace_period: 25s
+
+  dashboard:
+    build: ./dashboard
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:8080"
+
+volumes:
+  postgres:
+  redis:

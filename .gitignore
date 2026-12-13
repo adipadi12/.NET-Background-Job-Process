@@ -53,3 +53,13 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# Local dashboard and Compose files
+dashboard/node_modules/
+dashboard/dist/
+.env
+__pycache__/
+
+# .NET outputs in the source and test projects
+[Bb]in/
+[Oo]bj/

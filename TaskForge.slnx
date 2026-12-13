@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TaskForge/TaskForge.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TaskForge.Tests/TaskForge.Tests.csproj" />
+  </Folder>
+</Solution>
